@@ -1,0 +1,76 @@
+# nginx proxy address - http://172.17.0.1:64277
+
+name: ohmyform
+x-logging: &default-logging
+  options:
+    max-size: '5m'
+    max-file: '1'
+  driver: json-file
+
+services:
+  app:
+    image: ohmyform/ohmyform:latest
+    container_name: ohmyform-app
+    domainname: ${BASE_DOMAIN_NAME:-example.com}
+    hostname: ${BASE_HOST_NAME:-$HOSTNAME}
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      CONTAINER_NAME: ohmyform-app
+      HOSTNAME: ${BASE_HOST_NAME:-$HOSTNAME}
+      MONGO_URI: mongodb://${DB_ADMIN_NAME:-root}:${DB_ADMIN_PASS:-replace-with-a-random-password}@db:27017/${DB_CREATE_DATABASE_NAME:-ohmyform}
+      SECRET: ${APP_SECRET_KEY:-replace-with-a-random-32-byte-hex-string}
+      CREATE_ADMIN: 'TRUE'
+      ADMIN_EMAIL: ${APP_ADMIN_USER:-admin}@${BASE_DOMAIN_NAME:-example.com}
+      ADMIN_PASSWORD: ${APP_ADMIN_PASS:-replace-with-a-random-password}
+    volumes:
+      - './volumes/data/ohmyform:/data:z'
+      - './volumes/config/ohmyform:/config:z'
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:3000']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    labels:
+      - 'cloudflare.enable=true'
+      - 'cloudflare.service=http://ohmyform-app:3000'
+      - 'cloudflare.hostname=${BASE_HOST_NAME:-$HOSTNAME}'
+    networks:
+      - ohmyform
+      - cloudflare
+
+  db:
+    image: mongo:latest
+    container_name: ohmyform-db
+    domainname: ${BASE_DOMAIN_NAME:-example.com}
+    hostname: ohmyform-db
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      CONTAINER_NAME: ohmyform-db
+      MONGO_INITDB_DATABASE: ${DB_CREATE_DATABASE_NAME:-ohmyform}
+      MONGO_INITDB_ROOT_USERNAME: ${DB_ADMIN_NAME:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_ADMIN_PASS:-replace-with-a-random-password}
+    volumes:
+      - './volumes/db/mongodb/ohmyform:/data/db:z'
+    healthcheck:
+      test: ['CMD', 'mongosh', '--eval', 'db.adminCommand("ping")']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - ohmyform
+
+networks:
+  ohmyform:
+    name: ohmyform
+    external: false
+  cloudflare:
+    external: true
